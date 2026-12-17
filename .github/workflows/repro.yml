@@ -6,6 +6,12 @@ on:
       ray_spec:
         description: "pip spec for Ray (e.g. ray[default]==2.61.0)"
         default: "ray[default]"
+      ray_repo:
+        description: "Ray fork to build windows_utf8 from"
+        default: "AyushKashyapII/ray"
+      ray_ref:
+        description: "Branch of that fork (empty = skip the MSVC check)"
+        default: "fix-windows-nonascii-path-64222"
 
 jobs:
   repro:
@@ -76,3 +82,30 @@ jobs:
         run: cl /nologo /EHsc /W4 probe\argv_probe.cpp /Fe:argv_probe.exe shell32.lib
       - name: Run probe
         run: python probe\run_probe.py argv_probe.exe
+
+  ray-branch-msvc:
+    # Builds the branch's real windows_utf8.cc and windows_utf8_test.cc with MSVC.
+    if: inputs.ray_ref != ''
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.ray_repo }}
+          ref: ${{ inputs.ray_ref }}
+          path: ray
+          sparse-checkout: src/ray/util
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure
+        run: cmake -S msvc-check -B build -DRAY_SRC="$PWD\ray\src"
+      - name: Build
+        run: cmake --build build --config Release
+      - name: windows_utf8_test
+        run: .\build\Release\windows_utf8_test.exe
+      - name: ReplaceArgv with a non-ASCII argument
+        run: python msvc-check\run_argv_check.py .\build\Release\argv_check.exe
