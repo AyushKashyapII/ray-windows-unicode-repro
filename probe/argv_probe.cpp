@@ -51,6 +51,10 @@ static void Report(const char *label, BOOL ok, PROCESS_INFORMATION &pi) {
 
 int main(int argc, char **argv) {
   if (argc >= 2 && std::strcmp(argv[1], "child") == 0) {
+    // Report which exe actually ran: a lossy path can resolve to a different, existing file.
+    wchar_t self[MAX_PATH];
+    GetModuleFileNameW(NULL, self, MAX_PATH);
+    DumpWide("    child ran from (UTF-16):", self);
     return 0;
   }
   if (argc < 2) {

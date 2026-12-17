@@ -7,7 +7,9 @@ import sys
 
 probe = os.path.abspath(sys.argv[1])
 
-for name in ["toO", "to\u03a9"]:
+# Control name must NOT be what Windows best-fit maps the non-ASCII name to
+# (cp1252 maps U+03A9 to "O", so "toO" would make the test pass by accident).
+for name in ["ctrl", "to\u03a9"]:
     folder = os.path.join("C:\\", name)
     os.makedirs(folder, exist_ok=True)
     target = os.path.join(folder, "probe.exe")
