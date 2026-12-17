@@ -47,6 +47,8 @@ jobs:
       - name: Dump Ray .err logs
         if: always()
         run: |
+          # Expose the real temp dir to later steps; TEMP is an OS env var, not part of the workflow env context.
+          "RAY_TMP=$env:TEMP\ray" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
           Get-ChildItem "$env:TEMP\ray" -Recurse -Filter *.err -ErrorAction SilentlyContinue |
             ForEach-Object { "===== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
 
@@ -55,5 +57,22 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ray-logs-${{ matrix.path }}
-          path: ${{ env.TEMP }}\ray\session_latest\logs
+          path: ${{ env.RAY_TMP }}\session_*\logs
           if-no-files-found: warn
+
+  argv-probe:
+    # Which layer loses the non-ASCII character: main()'s argv, or CreateProcessA?
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build probe
+        run: cl /nologo /EHsc /W4 probe\argv_probe.cpp /Fe:argv_probe.exe shell32.lib
+      - name: Run probe
+        run: python probe\run_probe.py argv_probe.exe
