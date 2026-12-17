@@ -1,0 +1,59 @@
+name: repro-ray-64222
+
+on:
+  workflow_dispatch:
+    inputs:
+      ray_spec:
+        description: "pip spec for Ray (e.g. ray[default]==2.61.0)"
+        default: "ray[default]"
+
+jobs:
+  repro:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # nonascii = the bug case, ascii = control. Same steps, only the folder name differs.
+        path: [nonascii, ascii]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: System ANSI code page (if 65001 = UTF-8, the bug can't reproduce)
+        run: |
+          (Get-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage).ACP
+
+      - name: Create venv in test folder
+        run: |
+          # Build the Ω from its code point so the result doesn't depend on how the script file is encoded.
+          $name = if ("${{ matrix.path }}" -eq "nonascii") { "to" + [char]0x03A9 } else { "toO" }
+          $dir = "C:\$name"
+          New-Item -ItemType Directory $dir | Out-Null
+          python -m venv "$dir\venv"
+          & "$dir\venv\Scripts\python.exe" -m pip install -q "${{ inputs.ray_spec }}"
+          "VENV_PY=$dir\venv\Scripts\python.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+
+      - name: ray.init()
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          & $env:VENV_PY -c "import ray; print(ray.__version__); ray.init(); print(ray.cluster_resources())"
+          if ($LASTEXITCODE -ne 0) { throw "ray.init failed with exit code $LASTEXITCODE" }
+
+      - name: Dump Ray .err logs
+        if: always()
+        run: |
+          Get-ChildItem "$env:TEMP\ray" -Recurse -Filter *.err -ErrorAction SilentlyContinue |
+            ForEach-Object { "===== $($_.FullName)"; Get-Content $_.FullName -Tail 40 }
+
+      - name: Upload Ray logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ray-logs-${{ matrix.path }}
+          path: ${{ env.TEMP }}\ray\session_latest\logs
+          if-no-files-found: warn
